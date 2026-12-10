@@ -144,19 +144,13 @@ else
 fi
 
 # 后台安全路径（secure_path）与订阅路径（subscribe_path）都存在 v2_settings 里，
-# 由 admin_setting() 在注册路由时读取。构建期没有 .env / 没有数据库，此时 route:cache
-# 会把「默认值」永久固化（安全路径变成 crc32b(app.key)、订阅路径变成 /s），
-# 结果就是：后台 404、订阅短链 404，而容器日志看起来一切正常。
+# 由 admin_setting() 在注册路由时读取。而 Setting 的读取硬编码走 redis store，
+# 本脚本运行时 redis 尚未由 supervisord 拉起 —— 在这里做 route:cache 只会把
+# 「默认值」永久固化（安全路径变成 crc32b(app.key)、订阅路径变成 /s），
+# 线上表现就是后台 404、订阅短链 404，而容器日志看起来一切正常。
 #
-# 因此 route 缓存只能在「已安装 + 数据库可读」之后生成。注意这里**必须用
-# CACHE_DRIVER=array**：Setting 的读取走 cache，而 redis 是 supervisord 之后才拉起，
-# entrypoint 阶段连不上 redis 会静默回落到默认值，又固化成 404。
-if [ -f /www/.env ] && grep -qE '^INSTALLED=(1|true)$' /www/.env; then
-    echo "[entrypoint] Caching routes from live DB settings (secure_path / subscribe_path)..."
-    php /www/artisan route:clear >/dev/null 2>&1 || true
-    CACHE_DRIVER=array php /www/artisan route:cache >/dev/null 2>&1 || \
-        echo "[entrypoint] WARNING: route:cache failed; continuing with uncached routes." >&2
-fi
+# 因此 route:cache 交给 supervisord 的 octane 启动命令在 redis 就绪后再执行，
+# 构建期也绝不能缓存（见 Dockerfile）。
 
 echo "[entrypoint] Starting services (caddy=${ENABLE_CADDY} web=${ENABLE_WEB} horizon=${ENABLE_HORIZON} ws=${ENABLE_WS_SERVER})..."
 # Drop stale Octane/WorkerMan state files so the new master does not signal
