@@ -102,7 +102,14 @@ return [
 
         OperationTerminated::class => [
             FlushTemporaryContainerInstances::class,
-            DisconnectFromDatabases::class,
+
+            // 每请求断开数据库连接，导致下个请求必须重新握手（实测 PG 在
+            // 同主机容器间重连约 30~35ms），把每个请求的固定成本从 ~12ms
+            // 拉到 ~46ms，吞吐反而低 3~4 倍。
+            // Laravel 的 Connection 在遇到连接已断时会自动重连
+            // （reconnectIfMissingConnection），不需要在这里主动断。
+            // DisconnectFromDatabases::class,
+
             // CollectGarbage::class,
         ],
 
