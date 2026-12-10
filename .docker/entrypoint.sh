@@ -141,6 +141,13 @@ else
             php /www/artisan xboard:update --no-interaction || \
             echo "[entrypoint] WARNING: xboard:update failed; continuing so supervisor can boot anyway." >&2
     fi
+
+    # xboard:update 内部会 Artisan::call('optimize')，而上面降级分支传的
+    # CACHE_DRIVER=array / QUEUE_CONNECTION=sync / SESSION_DRIVER=array 会被
+    # config:cache 一并写进 bootstrap/cache/config.php —— 后果是全站缓存退化成
+    # 进程内数组、队列退化成同步执行（HTTP 请求里跑 Job，吞吐直接崩）。
+    # 这里无条件清掉，让 worker 启动时按 .env 真实值重新生成（见 supervisord）。
+    php /www/artisan config:clear >/dev/null 2>&1 || true
 fi
 
 # 后台安全路径（secure_path）与订阅路径（subscribe_path）都存在 v2_settings 里，
