@@ -2,7 +2,7 @@
 
 This guide explains how to quickly deploy Xboard using Docker Compose. By default, it uses SQLite database, eliminating the need for a separate MySQL installation.
 
-The Xboard container must run **PHP 8.2.35 or later**, with the latest security patch for its PHP release series. Host PHP is not required.
+The Xboard container must run **PHP 8.3 or later**, with the latest security patch for its PHP release series. Host PHP is not required.
 
 ### 1. Environment Preparation
 
@@ -73,7 +73,7 @@ The container always runs `php artisan xboard:update` (migrate + plugin install 
 > docker compose pull && docker compose run -it --rm web php artisan xboard:update && docker compose up -d
 > ```
 
-For security, upgrade to an image running **PHP 8.2.35 or later** with the latest security fixes for its PHP release series.
+For security, upgrade to an image running **PHP 8.3 or later** with the latest security fixes for its PHP release series.
 
 ### 4. Version Rollback
 
@@ -84,4 +84,4 @@ For security, upgrade to an image running **PHP 8.2.35 or later** with the lates
 
 - If you need to use MySQL, please install it separately and redeploy
 - Code changes require service restart to take effect
-- You can configure Nginx reverse proxy to use port 80 
+- You can configure Nginx reverse proxy to use port 80
