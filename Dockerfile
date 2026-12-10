@@ -58,7 +58,6 @@ COPY .docker/php/zz-xboard.ini /usr/local/etc/php/conf.d/zz-xboard.ini
 
 RUN composer install --no-cache --no-dev --no-security-blocking \
     && php artisan storage:link \
-    && php artisan route:cache \
     && php artisan view:cache \
     && chown -R www:www /www \
     && chmod -R 775 /www \

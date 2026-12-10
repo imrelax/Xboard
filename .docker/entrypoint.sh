@@ -143,6 +143,18 @@ else
     fi
 fi
 
+# 后台安全路径（secure_path）与订阅路径（subscribe_path）都存在 v2_settings 里，
+# 由 admin_setting() 在注册路由时读取。构建期没有 .env / 没有数据库，此时 route:cache
+# 会把「默认值」永久固化（安全路径变成 crc32b(app.key)、订阅路径变成 /s），
+# 结果就是：后台 404、订阅短链 404，而容器日志看起来一切正常。
+# 因此 route 缓存只能在「已安装 + 数据库可读」之后生成。
+if [ -f /www/.env ] && grep -qE '^INSTALLED=(1|true)$' /www/.env; then
+    echo "[entrypoint] Caching routes from live DB settings (secure_path / subscribe_path)..."
+    php /www/artisan route:clear >/dev/null 2>&1 || true
+    php /www/artisan route:cache >/dev/null 2>&1 || \
+        echo "[entrypoint] WARNING: route:cache failed; continuing with uncached routes." >&2
+fi
+
 echo "[entrypoint] Starting services (caddy=${ENABLE_CADDY} web=${ENABLE_WEB} horizon=${ENABLE_HORIZON} ws=${ENABLE_WS_SERVER})..."
 # Drop stale Octane/WorkerMan state files so the new master does not signal
 # PIDs left over from a previous container run (causes Swoole kill EPERM).

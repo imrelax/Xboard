@@ -40,7 +40,7 @@ class StatUpsert
 
         $update = [];
         foreach ($incrementColumns as $column) {
-            $update[$column] = new Expression(self::incrementExpression($driver, $column));
+            $update[$column] = new Expression(self::incrementExpression($driver, $column, $table));
         }
         // updated_at 统一覆盖为最新时间戳，保证累加后时间戳一致
         if (array_key_exists('updated_at', $values[0])) {
@@ -93,12 +93,27 @@ class StatUpsert
 
     /**
      * 生成「列累加」表达式片段。
+     *
+     * PostgreSQL 18 起，ON CONFLICT DO UPDATE 的 SET 表达式里**裸列名会产生歧义**
+     * （目标表与 excluded 同时对 u/d 可见），必须显式限定：
+     *   ERROR: column reference "u" is ambiguous
+     * 因此 pgsql 走 "表名"."列" + "excluded"."列"；SQLite / MySQL 保持原写法。
      */
-    protected static function incrementExpression(string $driver, string $column): string
+    protected static function incrementExpression(string $driver, string $column, string $table): string
     {
         return match ($driver) {
-            'mysql' => "{$column} + VALUES({$column})",
+            'mysql', 'mariadb' => "{$column} + VALUES({$column})",
+            'pgsql' => self::quoteIdentifier($table) . '.' . self::quoteIdentifier($column)
+                . ' + "excluded".' . self::quoteIdentifier($column),
             default => "{$column} + \"excluded\".\"{$column}\"",
         };
+    }
+
+    /**
+     * 安全添加双引号（兼容带特殊字符的标识符）。
+     */
+    protected static function quoteIdentifier(string $identifier): string
+    {
+        return '"' . str_replace('"', '""', $identifier) . '"';
     }
 }
