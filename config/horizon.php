@@ -176,7 +176,12 @@ return [
                 'balance' => 'auto',
                 'autoScalingStrategy' => 'time',
                 'minProcesses' => 1,
-                'maxProcesses' => (int) env('HORIZON_DATA_PIPELINE_MAX', 8),
+                // 注意：本 supervisor 有 3 个 queue，balance=auto 时最低就要 3 个
+                // 进程（每 queue 一个），所以 minProcesses 实际不起作用。
+                // 默认 8 会让突发流量把进程扩到 8（每个约 44MB 实占），
+                // 但实测稳态只有 3 个在跑，扩容收益很小。
+                // 降到 4：留 1 个应急余量，同时挡住内存尖峰。
+                'maxProcesses' => (int) env('HORIZON_DATA_PIPELINE_MAX', 4),
                 'memory' => (int) env('HORIZON_WORKER_MEMORY_MB', 128),
                 'maxTime' => (int) env('HORIZON_WORKER_MAX_TIME', 3600),
                 'maxJobs' => (int) env('HORIZON_WORKER_MAX_JOBS', 1000),

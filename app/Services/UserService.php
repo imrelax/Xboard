@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Jobs\StatServerJob;
 use App\Jobs\StatUserJob;
 use App\Jobs\TrafficFetchJob;
+use App\Jobs\TrafficReportJob;
 use App\Models\Order;
 use App\Models\Plan;
 use App\Models\Server;
@@ -125,9 +126,10 @@ class UserService
 
         $timestamp = strtotime(date('Y-m-d'));
         collect($data)->chunk(1000)->each(function ($chunk) use ($timestamp, $server, $protocol) {
-            TrafficFetchJob::dispatch($server, $chunk->toArray(), $protocol, $timestamp);
-            StatUserJob::dispatch($server, $chunk->toArray(), $protocol, 'd');
-            StatServerJob::dispatch($server, $chunk->toArray(), $protocol, 'd');
+            // 合并：原来一个 chunk 会 dispatch 3 个 Job（TrafficFetch + StatUser + StatServer），
+            // 现在合并成单个 TrafficReportJob，在一个 Job 生命周期内顺序完成三件事，
+            // 少 2 次 dispatch + 2 次 worker 拉取/反序列化。
+            TrafficReportJob::dispatch($server, $chunk->toArray(), $protocol, $timestamp);
         });
     }
 

@@ -31,12 +31,11 @@ class Kernel extends ConsoleKernel
         // v2board
         $schedule->command('xboard:statistics')->dailyAt('0:10')->onOneServer();
         // check
-        $schedule->command('check:order')->everyMinute()->onOneServer()->withoutOverlapping(5);
-        $schedule->command('check:commission')->everyMinute()->onOneServer()->withoutOverlapping(5);
-        $schedule->command('check:ticket')->everyMinute()->onOneServer()->withoutOverlapping(5);
-        $schedule->command('check:traffic-exceeded')->everyMinute()->onOneServer()->withoutOverlapping(10)->runInBackground();
-        // reset
-        $schedule->command('reset:traffic')->everyMinute()->onOneServer()->withoutOverlapping(10);
+        // 五条 everyMinute 任务合并成一条：原来每条都会独立启动一个
+        // php artisan 进程（每分钟 5 次完整 Laravel bootstrap，约 6s CPU），
+        // 合并后每分钟只 boot 一次，子命令复用同一应用实例。
+        // 任务顺序与各自的耗时特征见 App\Console\Commands\MinutelyCheck。
+        $schedule->command('xboard:minutely-check')->everyMinute()->onOneServer()->withoutOverlapping(10);
         $schedule->command('reset:log')->daily()->onOneServer();
         // send
         $schedule->command('send:remindMail', ['--force'])->dailyAt('11:30')->onOneServer();

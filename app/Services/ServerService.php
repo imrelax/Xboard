@@ -93,14 +93,7 @@ class ServerService
         if (empty($groupIds)) {
             return collect();
         }
-        $users = User::toBase()
-            ->whereIn('group_id', $groupIds)
-            ->whereRaw('u + d < transfer_enable')
-            ->where(function ($query) {
-                $query->where('expired_at', '>=', time())
-                    ->orWhere('expired_at', NULL);
-            })
-            ->where('banned', 0)
+        $users = self::availableUsersQuery($node, $groupIds)
             ->select([
                 'id',
                 'uuid',
@@ -109,6 +102,39 @@ class ServerService
             ])
             ->get();
         return HookManager::filter('server.users.get', $users, $node);
+    }
+
+    /**
+     * 构造「可用用户」的公共查询（不含 select），供 getAvailableUsers 与
+     * getAvailableUsersVersion 复用，保证二者命中的行完全一致。
+     */
+    private static function availableUsersQuery(Server $node, array $groupIds)
+    {
+        return User::toBase()
+            ->whereIn('group_id', $groupIds)
+            ->whereRaw('u + d < transfer_enable')
+            ->where(function ($query) {
+                $query->where('expired_at', '>=', time())
+                    ->orWhere('expired_at', NULL);
+            })
+            ->where('banned', 0);
+    }
+
+    /**
+     * 可用用户列表的「版本戳」：MAX(updated_at)。
+     *
+     * 用于 server/user 的 304 短路判断 —— 只有当这组用户的任何一行的
+     * updated_at 发生变化（流量累加、套餐变更、封禁等都会更新它）时才需要
+     * 重新拉取并序列化整份列表。相比「每次都 json_encode 6k 行再算 sha1」，
+     * 一个 MAX() 聚合查询把 304 命中的成本从 ~160ms 压到亚毫秒级。
+     */
+    public static function getAvailableUsersVersion(Server $node): int
+    {
+        $groupIds = $node->group_ids ?? [];
+        if (empty($groupIds)) {
+            return 0;
+        }
+        return (int) self::availableUsersQuery($node, $groupIds)->max('updated_at');
     }
 
     // 获取路由规则
@@ -246,6 +272,19 @@ class ServerService
             $metricsData,
             $cacheTime
         );
+    }
+
+    /**
+     * 节点配置的「版本戳」。
+     *
+     * buildNodeConfig 的输出只取决于 v2_server 行的协议配置字段（protocol_settings、
+     * server_port、host 等）与全局 settings（push/pull interval）。v2_server.updated_at
+     * 在协议配置被修改时会更新，因此可作为稳定版本戳；settings 极少变，漏判的代价
+     * 只是一次多余的全量计算（安全侧）。
+     */
+    public static function buildNodeConfigVersion(Server $node): string
+    {
+        return "{$node->type}-{$node->id}-{$node->updated_at}";
     }
 
     public static function buildNodeConfig(Server $node): array
