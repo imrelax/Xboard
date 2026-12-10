@@ -1,7 +1,7 @@
-FROM phpswoole/swoole:php8.2-alpine AS runtime
+FROM phpswoole/swoole:php8.3-alpine AS runtime
 
-RUN php -r 'if (version_compare(PHP_VERSION, "8.2.35", "<")) { \
-    fwrite(STDERR, "PHP >= 8.2.35 is required for security fixes; found " . PHP_VERSION . "\n"); exit(1); \
+RUN php -r 'if (version_compare(PHP_VERSION, "8.3.0", "<")) { \
+    fwrite(STDERR, "PHP >= 8.3.0 is required; found " . PHP_VERSION . "\n"); exit(1); \
 }'
 
 COPY --from=mlocati/php-extension-installer:2.12.3 /usr/bin/install-php-extensions /usr/local/bin/
@@ -11,7 +11,7 @@ COPY --from=composer:2.10.3 /usr/bin/composer /usr/local/bin/composer
 RUN CFLAGS="-O0" install-php-extensions pcntl && \
     CFLAGS="-O0 -g0" install-php-extensions bcmath
 
-RUN IPE_PROCESSOR_COUNT=2 install-php-extensions zip
+RUN IPE_PROCESSOR_COUNT=2 install-php-extensions zip pdo_pgsql
 
 # Keep Redis independent of Alpine's package version to preserve RDB 14 compatibility.
 COPY --from=redis:8-alpine /usr/local/bin/redis-* /usr/local/bin/
@@ -34,7 +34,7 @@ RUN apk --no-cache add \
     adduser -S -G www -u 1000 www && \
     (getent group redis || addgroup -S redis) && \
     (getent passwd redis || adduser -S -G redis -H -h /data redis) && \
-    php -r 'foreach (["swoole", "pcntl", "posix", "bcmath", "pdo_mysql", "pdo_sqlite", "sockets", "zip", "igbinary", "redis"] as $extension) { \
+    php -r 'foreach (["swoole", "pcntl", "posix", "bcmath", "pdo_mysql", "pdo_pgsql", "pdo_sqlite", "sockets", "zip", "igbinary", "redis"] as $extension) { \
         if (!extension_loaded($extension)) { fwrite(STDERR, "Missing PHP extension: {$extension}\n"); exit(1); } \
     }'
 
