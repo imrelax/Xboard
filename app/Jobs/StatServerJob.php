@@ -3,8 +3,8 @@
 
 namespace App\Jobs;
 
-use App\Models\Server;
 use App\Models\StatServer;
+use App\Support\StatUpsert;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -60,8 +60,12 @@ class StatServerJob implements ShouldQueue
         }
 
         try {
-            $this->processServerStat($u, $d, $recordAt);
-            $this->updateServerTraffic($u, $d);
+            // 统计写入 + v2_server 累计更新合并单事务，消除长期漂移。
+            // 事务内只保留两步写操作，锁持有时间压到最短。
+            DB::transaction(function () use ($u, $d, $recordAt) {
+                $this->processServerStat($u, $d, $recordAt);
+                $this->updateServerTraffic($u, $d);
+            }, 3);
         } catch (\Exception $e) {
             Log::error('StatServerJob failed for server ' . $this->server['id'] . ': ' . $e->getMessage());
             throw $e;
@@ -80,95 +84,22 @@ class StatServerJob implements ShouldQueue
 
     protected function processServerStat(int $u, int $d, int $recordAt): void
     {
-        $driver = config('database.default');
-        if ($driver === 'sqlite') {
-            $this->processServerStatForSqlite($u, $d, $recordAt);
-        } elseif ($driver === 'pgsql') {
-            $this->processServerStatForPostgres($u, $d, $recordAt);
-        } else {
-            $this->processServerStatForOtherDatabases($u, $d, $recordAt);
-        }
-    }
-
-    protected function processServerStatForSqlite(int $u, int $d, int $recordAt): void
-    {
-        DB::transaction(function () use ($u, $d, $recordAt) {
-            $existingRecord = StatServer::where([
-                'record_at' => $recordAt,
-                'server_id' => $this->server['id'],
-                'server_type' => $this->protocol,
-                'record_type' => $this->recordType,
-            ])->first();
-
-            if ($existingRecord) {
-                $existingRecord->update([
-                    'u' => $existingRecord->u + $u,
-                    'd' => $existingRecord->d + $d,
-                    'updated_at' => time(),
-                ]);
-            } else {
-                StatServer::create([
-                    'record_at' => $recordAt,
-                    'server_id' => $this->server['id'],
-                    'server_type' => $this->protocol,
-                    'record_type' => $this->recordType,
-                    'u' => $u,
-                    'd' => $d,
-                    'created_at' => time(),
-                    'updated_at' => time(),
-                ]);
-            }
-        }, 3);
-    }
-
-    protected function processServerStatForOtherDatabases(int $u, int $d, int $recordAt): void
-    {
-        StatServer::upsert(
-            [
-                'record_at' => $recordAt,
-                'server_id' => $this->server['id'],
-                'server_type' => $this->protocol,
-                'record_type' => $this->recordType,
-                'u' => $u,
-                'd' => $d,
-                'created_at' => time(),
-                'updated_at' => time(),
-            ],
-            ['server_id', 'server_type', 'record_at', 'record_type'],
-            [
-                'u' => DB::raw("u + VALUES(u)"),
-                'd' => DB::raw("d + VALUES(d)"),
-                'updated_at' => time(),
-            ]
-        );
-    }
-
-    /**
-     * PostgreSQL upsert with arithmetic increments using ON CONFLICT ... DO UPDATE
-     */
-    protected function processServerStatForPostgres(int $u, int $d, int $recordAt): void
-    {
-        $table = (new StatServer())->getTable();
         $now = time();
 
-        // Use parameter binding to avoid SQL injection and keep maintainability
-        $sql = "INSERT INTO {$table} (record_at, server_id, server_type, record_type, u, d, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (server_id, server_type, record_at)
-                DO UPDATE SET
-                    u = {$table}.u + EXCLUDED.u,
-                    d = {$table}.d + EXCLUDED.d,
-                    updated_at = EXCLUDED.updated_at";
+        $rows = [[
+            'record_at' => $recordAt,
+            'server_id' => $this->server['id'],
+            'server_type' => $this->protocol,
+            'record_type' => $this->recordType,
+            'u' => $u,
+            'd' => $d,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]];
 
-        DB::statement($sql, [
-            $recordAt,
-            $this->server['id'],
-            $this->protocol,
-            $this->recordType,
-            $u,
-            $d,
-            $now,
-            $now,
-        ]);
+        $uniqueBy = ['server_id', 'server_type', 'record_at', 'record_type'];
+
+        $table = (new StatServer())->getTable();
+        StatUpsert::batch($table, $rows, $uniqueBy);
     }
 }

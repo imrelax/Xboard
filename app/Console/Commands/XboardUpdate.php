@@ -60,6 +60,14 @@ class XboardUpdate extends Command
                 $this->warn('horizon:terminate skipped: ' . $e->getMessage());
             }
         }
+        // 预热 config/route/view/event 缓存，保证缓存与新代码一致。
+        // 注意：此处在安装完成后执行，此时运行期 .env 已就绪，config:cache 是安全的。
+        try {
+            Artisan::call('optimize');
+            $this->info('缓存已预热（optimize）。');
+        } catch (\Throwable $e) {
+            $this->warn('optimize skipped: ' . $e->getMessage());
+        }
         $this->info('更新完毕，队列服务已重启，你无需进行任何操作。');
     }
 }

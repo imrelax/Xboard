@@ -15,6 +15,7 @@ use App\Utils\Helper;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 class RegisterService
 {
@@ -169,8 +170,13 @@ class RegisterService
         ]);
 
         // The unique index is the final guard against concurrent registrations.
+        // 用 savepoint 包裹：PostgreSQL 下唯一约束冲突会使当前事务进入 aborted 状态，
+        // 后续查询会报 "current transaction is aborted"。用 DB::transaction 嵌套会创建
+        // savepoint，冲突只回滚 savepoint，catch 里的 exists() 查询得以正常执行。
         try {
-            if (!$user->save()) {
+            $saved = DB::transaction(fn () => $user->save());
+
+            if (!$saved) {
                 return [false, [500, __('Register failed')]];
             }
         } catch (UniqueConstraintViolationException $exception) {

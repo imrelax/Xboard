@@ -16,9 +16,18 @@ class BackupDatabase extends Command
     public function handle()
     {
         $isUpload = $this->argument('upload');
+        $compressedBackupPath = null;
+
+        $driver = \Illuminate\Support\Facades\DB::getDriverName();
+        $connectionName = $driver === 'pgsql' ? 'pgsql' : ($driver === 'sqlite' ? 'sqlite' : 'mysql');
+
         // 如果是上传到云端则判断是否存在必要配置
-        if($isUpload){
-            $requiredConfigs = ['database.connections.mysql', 'cloud_storage.google_cloud.key_file', 'cloud_storage.google_cloud.storage_bucket'];
+        if ($isUpload) {
+            $requiredConfigs = [
+                "database.connections.{$connectionName}",
+                'cloud_storage.google_cloud.key_file',
+                'cloud_storage.google_cloud.storage_bucket',
+            ];
             foreach ($requiredConfigs as $config) {
                 if (blank(config($config))) {
                     $this->error("❌：缺少必要配置项: $config ， 取消备份");
@@ -28,9 +37,9 @@ class BackupDatabase extends Command
         }
 
         // 数据库备份逻辑
-        try{
-            if (config('database.default') === 'mysql'){
-                $databaseBackupPath = storage_path('backup/' .  now()->format('Y-m-d_H-i-s') . '_' . config('database.connections.mysql.database') . '_database_backup.sql');
+        try {
+            if ($driver === 'mysql') {
+                $databaseBackupPath = storage_path('backup/' . now()->format('Y-m-d_H-i-s') . '_' . config('database.connections.mysql.database') . '_database_backup.sql');
                 $this->info("1️⃣：开始备份Mysql");
                 \Spatie\DbDumper\Databases\MySql::create()
                     ->setHost(config('database.connections.mysql.host'))
@@ -40,15 +49,26 @@ class BackupDatabase extends Command
                     ->setPassword(config('database.connections.mysql.password'))
                     ->dumpToFile($databaseBackupPath);
                 $this->info("2️⃣：Mysql备份完成");
-            }elseif(config('database.default') === 'sqlite'){
-                $databaseBackupPath = storage_path('backup/' .  now()->format('Y-m-d_H-i-s') . '_sqlite'  . '_database_backup.sql');
+            } elseif ($driver === 'pgsql') {
+                $databaseBackupPath = storage_path('backup/' . now()->format('Y-m-d_H-i-s') . '_' . config('database.connections.pgsql.database') . '_database_backup.dump');
+                $this->info("1️⃣：开始备份PostgreSQL");
+                \Spatie\DbDumper\Databases\PostgreSql::create()
+                    ->setHost(config('database.connections.pgsql.host'))
+                    ->setPort(config('database.connections.pgsql.port'))
+                    ->setDbName(config('database.connections.pgsql.database'))
+                    ->setUserName(config('database.connections.pgsql.username'))
+                    ->setPassword(config('database.connections.pgsql.password'))
+                    ->dumpToFile($databaseBackupPath);
+                $this->info("2️⃣：PostgreSQL备份完成");
+            } elseif ($driver === 'sqlite') {
+                $databaseBackupPath = storage_path('backup/' . now()->format('Y-m-d_H-i-s') . '_sqlite' . '_database_backup.sql');
                 $this->info("1️⃣：开始备份Sqlite");
                 \Spatie\DbDumper\Databases\Sqlite::create()
                     ->setDbName(config('database.connections.sqlite.database'))
                     ->dumpToFile($databaseBackupPath);
                 $this->info("2️⃣：Sqlite备份完成");
-            }else{
-                $this->error('备份失败，你的数据库不是sqlite或者mysql');
+            } else {
+                $this->error("备份失败，不支持的数据库驱动: $driver");
                 return;
             }
             $this->info('3️⃣：开始压缩备份文件');
@@ -91,10 +111,12 @@ class BackupDatabase extends Command
                 $this->info("🎉：数据库备份已上传到 Google Cloud Storage: $objectName");
                 File::delete($compressedBackupPath);
             }
-        }catch(\Exception $e){
+        } catch (\Exception $e) {
             Log::channel('backup')->error("😔：数据库备份失败 \n" . $e);
             $this->error("😔：数据库备份失败\n" . $e);
-            File::delete($compressedBackupPath);
+            if ($compressedBackupPath !== null) {
+                File::delete($compressedBackupPath);
+            }
         }
     }
 }

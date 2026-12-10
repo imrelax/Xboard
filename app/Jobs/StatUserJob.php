@@ -4,12 +4,12 @@
 namespace App\Jobs;
 
 use App\Models\StatUser;
+use App\Support\StatUpsert;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class StatUserJob implements ShouldQueue
@@ -20,6 +20,11 @@ class StatUserJob implements ShouldQueue
     protected array $server;
     protected string $protocol;
     protected string $recordType;
+
+    /**
+     * 单条多行 upsert 的行数上限（参数数 8×200=1600，远低于 65535 上限）。
+     */
+    public const BATCH_SIZE = 200;
 
     public $tries = 3;
     public $timeout = 60;
@@ -51,108 +56,46 @@ class StatUserJob implements ShouldQueue
             ? strtotime(date('Y-m-01'))
             : strtotime(date('Y-m-d'));
 
+        $now = time();
+        $rate = $this->server['rate'];
+
+        $rows = [];
         foreach ($this->data as $uid => $v) {
-            try {
-                $this->processUserStat($uid, $v, $recordAt);
-            } catch (\Exception $e) {
-                Log::error('StatUserJob failed for user ' . $uid . ': ' . $e->getMessage());
-                throw $e;
-            }
-        }
-    }
-
-    protected function processUserStat(int $uid, array $v, int $recordAt): void
-    {
-        $driver = config('database.default');
-        if ($driver === 'sqlite') {
-            $this->processUserStatForSqlite($uid, $v, $recordAt);
-        } elseif ($driver === 'pgsql') {
-            $this->processUserStatForPostgres($uid, $v, $recordAt);
-        } else {
-            $this->processUserStatForOtherDatabases($uid, $v, $recordAt);
-        }
-    }
-
-    protected function processUserStatForSqlite(int $uid, array $v, int $recordAt): void
-    {
-        DB::transaction(function () use ($uid, $v, $recordAt) {
-            $existingRecord = StatUser::where([
-                'user_id' => $uid,
-                'server_rate' => $this->server['rate'],
+            $rows[] = [
+                'user_id' => (int) $uid,
+                'server_rate' => $rate,
                 'record_at' => $recordAt,
                 'record_type' => $this->recordType,
-            ])->first();
+                'u' => intval($v[0] * $rate),
+                'd' => intval($v[1] * $rate),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
 
-            if ($existingRecord) {
-                $existingRecord->update([
-                    'u' => $existingRecord->u + intval($v[0] * $this->server['rate']),
-                    'd' => $existingRecord->d + intval($v[1] * $this->server['rate']),
-                    'updated_at' => time(),
-                ]);
-            } else {
-                StatUser::create([
-                    'user_id' => $uid,
-                    'server_rate' => $this->server['rate'],
-                    'record_at' => $recordAt,
-                    'record_type' => $this->recordType,
-                    'u' => intval($v[0] * $this->server['rate']),
-                    'd' => intval($v[1] * $this->server['rate']),
-                    'created_at' => time(),
-                    'updated_at' => time(),
-                ]);
-            }
-        }, 3);
-    }
+        $uniqueBy = ['user_id', 'server_rate', 'record_at', 'record_type'];
 
-    protected function processUserStatForOtherDatabases(int $uid, array $v, int $recordAt): void
-    {
-        StatUser::upsert(
-            [
-                'user_id' => $uid,
-                'server_rate' => $this->server['rate'],
-                'record_at' => $recordAt,
-                'record_type' => $this->recordType,
-                'u' => intval($v[0] * $this->server['rate']),
-                'd' => intval($v[1] * $this->server['rate']),
-                'created_at' => time(),
-                'updated_at' => time(),
-            ],
-            ['user_id', 'server_rate', 'record_at', 'record_type'],
-            [
-                'u' => DB::raw("u + VALUES(u)"),
-                'd' => DB::raw("d + VALUES(d)"),
-                'updated_at' => time(),
-            ]
-        );
+        try {
+            $this->processBatch($rows, $uniqueBy);
+        } catch (\Exception $e) {
+            Log::error('StatUserJob failed: ' . $e->getMessage());
+            throw $e;
+        }
     }
 
     /**
-     * PostgreSQL upsert with arithmetic increments using ON CONFLICT ... DO UPDATE
+     * 按批次批量 upsert：先内存去重，再分块写入。
+     *
+     * @param array<int, array<string, mixed>> $rows
+     * @param array<int, string> $uniqueBy
      */
-    protected function processUserStatForPostgres(int $uid, array $v, int $recordAt): void
+    protected function processBatch(array $rows, array $uniqueBy): void
     {
         $table = (new StatUser())->getTable();
-        $now = time();
-        $u = intval($v[0] * $this->server['rate']);
-        $d = intval($v[1] * $this->server['rate']);
 
-        $sql = "INSERT INTO {$table} (user_id, server_rate, record_at, record_type, u, d, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (user_id, server_rate, record_at)
-                DO UPDATE SET
-                    u = {$table}.u + EXCLUDED.u,
-                    d = {$table}.d + EXCLUDED.d,
-                    updated_at = EXCLUDED.updated_at";
-
-        DB::statement($sql, [
-            $uid,
-            $this->server['rate'],
-            $recordAt,
-            $this->recordType,
-            $u,
-            $d,
-            $now,
-            $now,
-        ]);
+        foreach (array_chunk($rows, self::BATCH_SIZE) as $chunk) {
+            $deduped = StatUpsert::dedupe($chunk, $uniqueBy);
+            StatUpsert::batch($table, $deduped, $uniqueBy);
+        }
     }
 }
