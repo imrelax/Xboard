@@ -42,18 +42,13 @@ class UniProxyController extends Controller
             ? $users->values()->all()
             : array_values((array) $users);
 
-        // 一次序列化：编码结果既用于响应体，也作为 ETag（内容哈希），
-        // 避免 Laravel response() 再 encode 一次的重复序列化开销。
+        // 响应体一次序列化；ETag 用版本戳（而非内容哈希），
+        // 保证下次请求能命中上面的版本戳短路分支（零计算 304）。
         $json = json_encode($response);
-        $eTag = sha1($json);
-
-        if (str_contains($request->header('If-None-Match', ''), $eTag)) {
-            return response(null, 304)->header('ETag', "\"{$eTag}\"");
-        }
 
         return response($json, 200)
             ->header('Content-Type', 'application/json')
-            ->header('ETag', "\"{$eTag}\"");
+            ->header('ETag', $etag);
     }
 
     public function push(Request $request)
@@ -88,16 +83,12 @@ class UniProxyController extends Controller
             'pull_interval' => (int) admin_setting('server_pull_interval', 60)
         ];
 
-        // 一次序列化：编码结果既作响应体，也作 ETag 内容哈希。
+        // 响应体一次序列化；ETag 用版本戳，保证下次请求命中版本戳短路。
         $json = json_encode($response);
-        $eTag = sha1($json);
 
-        if (str_contains($request->header('If-None-Match', ''), $eTag)) {
-            return response(null, 304)->header('ETag', "\"{$eTag}\"");
-        }
         return response($json, 200)
             ->header('Content-Type', 'application/json')
-            ->header('ETag', "\"{$eTag}\"");
+            ->header('ETag', $etag);
     }
 
     public function alivelist(Request $request): JsonResponse
