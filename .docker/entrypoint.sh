@@ -147,11 +147,14 @@ fi
 # 由 admin_setting() 在注册路由时读取。构建期没有 .env / 没有数据库，此时 route:cache
 # 会把「默认值」永久固化（安全路径变成 crc32b(app.key)、订阅路径变成 /s），
 # 结果就是：后台 404、订阅短链 404，而容器日志看起来一切正常。
-# 因此 route 缓存只能在「已安装 + 数据库可读」之后生成。
+#
+# 因此 route 缓存只能在「已安装 + 数据库可读」之后生成。注意这里**必须用
+# CACHE_DRIVER=array**：Setting 的读取走 cache，而 redis 是 supervisord 之后才拉起，
+# entrypoint 阶段连不上 redis 会静默回落到默认值，又固化成 404。
 if [ -f /www/.env ] && grep -qE '^INSTALLED=(1|true)$' /www/.env; then
     echo "[entrypoint] Caching routes from live DB settings (secure_path / subscribe_path)..."
     php /www/artisan route:clear >/dev/null 2>&1 || true
-    php /www/artisan route:cache >/dev/null 2>&1 || \
+    CACHE_DRIVER=array php /www/artisan route:cache >/dev/null 2>&1 || \
         echo "[entrypoint] WARNING: route:cache failed; continuing with uncached routes." >&2
 fi
 
