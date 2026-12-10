@@ -12,7 +12,7 @@ PHP / Laravel 升级作为第一项基础升级单独完成，不与后续业务
 
 | 顺序 | 功能 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| 0 | PHP 8.3 + Laravel 13 | **本地完成，待推送** | 当前分支 `feature/laravel13-php83`。Composer 锁定 Laravel 13；本地 PHP 8.3.36、Artisan 启动、Composer 平台依赖、PostgreSQL 连接、Redis 连接及路由加载均已验证。`zing` 是空数据库，没有迁移记录属于预期情况。Docker 镜像尚未本地构建验证（Docker daemon 未运行）。 |
+| 0 | PHP 8.3 + Laravel 13 | **已完成并推送** | 分支 `feature/laravel13-php83` 已推送到 GitHub。Composer 锁定 Laravel 13；本地 PHP 8.3.36、Artisan 启动、Composer 平台依赖、PostgreSQL 连接、Redis 连接及路由加载均已验证。`zing` 是空数据库，没有迁移记录属于预期情况。Docker 镜像尚未本地构建验证（Docker daemon 未运行）。 |
 | 1 | PostgreSQL 兼容与性能审计 | 待开展 | 作为后续功能迁移的共同门槛，优先检查查询、索引、迁移和批处理在 PostgreSQL 的行为。 |
 | 2 | 可插拔协议定义与节点扩展 | 待评估 | FB 有 `ProtocolDefinitionRegistry`、协议插件接口和定义 API；XB 已有协议管理、订阅协议实现及 CoreProtocols 插件。重点比较动态定义、节点配置构造和新增节点类型的收益，不整体替换 XB 的协议实现。 |
 | 3 | 证书模板 / 网络配置模板 | 待评估 | FB 有证书模板与网络设置模板相关模型、控制器和迁移；当前 XB 未找到等价模板模块。需要评估管理端交互、敏感证书材料的存储方式及 PostgreSQL/MySQL 迁移。 |
