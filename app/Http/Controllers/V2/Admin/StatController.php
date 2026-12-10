@@ -86,19 +86,19 @@ class StatController extends Controller
                 'online_devices' => $onlineDevices,
                 'online_users' => $onlineUsers,
                 'today_traffic' => [
-                    'upload' => $todayTraffic->upload ?? 0,
-                    'download' => $todayTraffic->download ?? 0,
-                    'total' => $todayTraffic->total ?? 0
+                    'upload' => (int) ($todayTraffic->upload ?? 0),
+                    'download' => (int) ($todayTraffic->download ?? 0),
+                    'total' => (int) ($todayTraffic->total ?? 0)
                 ],
                 'month_traffic' => [
-                    'upload' => $monthTraffic->upload ?? 0,
-                    'download' => $monthTraffic->download ?? 0,
-                    'total' => $monthTraffic->total ?? 0
+                    'upload' => (int) ($monthTraffic->upload ?? 0),
+                    'download' => (int) ($monthTraffic->download ?? 0),
+                    'total' => (int) ($monthTraffic->total ?? 0)
                 ],
                 'total_traffic' => [
-                    'upload' => $totalTraffic->upload ?? 0,
-                    'download' => $totalTraffic->download ?? 0,
-                    'total' => $totalTraffic->total ?? 0
+                    'upload' => (int) ($totalTraffic->upload ?? 0),
+                    'download' => (int) ($totalTraffic->download ?? 0),
+                    'total' => (int) ($totalTraffic->total ?? 0)
                 ]
             ]
         ];
@@ -401,21 +401,21 @@ class StatController extends Controller
                 // 节点相关
                 'onlineNodes' => $onlineNodes,
 
-                // 流量统计
+                // 流量统计（SUM(bigint) 在 PG 返回 numeric，显式转 int）
                 'todayTraffic' => [
-                    'upload' => $todayTraffic->upload ?? 0,
-                    'download' => $todayTraffic->download ?? 0,
-                    'total' => $todayTraffic->total ?? 0
+                    'upload' => (int) ($todayTraffic->upload ?? 0),
+                    'download' => (int) ($todayTraffic->download ?? 0),
+                    'total' => (int) ($todayTraffic->total ?? 0)
                 ],
                 'monthTraffic' => [
-                    'upload' => $monthTraffic->upload ?? 0,
-                    'download' => $monthTraffic->download ?? 0,
-                    'total' => $monthTraffic->total ?? 0
+                    'upload' => (int) ($monthTraffic->upload ?? 0),
+                    'download' => (int) ($monthTraffic->download ?? 0),
+                    'total' => (int) ($monthTraffic->total ?? 0)
                 ],
                 'totalTraffic' => [
-                    'upload' => $totalTraffic->upload ?? 0,
-                    'download' => $totalTraffic->download ?? 0,
-                    'total' => $totalTraffic->total ?? 0
+                    'upload' => (int) ($totalTraffic->upload ?? 0),
+                    'download' => (int) ($totalTraffic->download ?? 0),
+                    'total' => (int) ($totalTraffic->total ?? 0)
                 ]
             ]
         ];
@@ -487,13 +487,15 @@ class StatController extends Controller
             : User::whereIn('id', $ids)->pluck('email', 'id');
 
         foreach ($currentData as $data) {
-            $previousValue = isset($previousData[$data->id]) ? $previousData[$data->id]->value : 0;
-            $change = $previousValue > 0 ? round(($data->value - $previousValue) / $previousValue * 100, 1) : 0;
+            // SUM(bigint) 在 PG 返回 numeric（string），显式转 int 保证 JSON 输出为 number 且运算正确
+            $currentValue = (int) $data->value;
+            $previousValue = isset($previousData[$data->id]) ? (int) $previousData[$data->id]->value : 0;
+            $change = $previousValue > 0 ? round(($currentValue - $previousValue) / $previousValue * 100, 1) : 0;
 
             $result[] = [
                 'id' => (string) $data->id,
                 'name' => $names[$data->id] ?? ($type === 'node' ? "Node {$data->id}" : "User {$data->id}"),
-                'value' => $data->value,
+                'value' => $currentValue,
                 'previousValue' => $previousValue,
                 'change' => $change,
                 'timestamp' => date('c', $endDate)

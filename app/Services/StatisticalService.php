@@ -214,7 +214,7 @@ class StatisticalService
             case "paid_total": {
                 return Stat::select([
                     '*',
-                    DB::raw('paid_total / 100 as paid_total')
+                    DB::raw('ROUND(paid_total / 100.0, 2) as paid_total')
                 ])
                     ->where('record_at', '>=', $this->startAt)
                     ->where('record_at', '<', $this->endAt)
@@ -224,7 +224,7 @@ class StatisticalService
             case "commission_total": {
                 return Stat::select([
                     '*',
-                    DB::raw('commission_total / 100 as commission_total')
+                    DB::raw('ROUND(commission_total / 100.0, 2) as commission_total')
                 ])
                     ->where('record_at', '>=', $this->startAt)
                     ->where('record_at', '<', $this->endAt)
@@ -349,7 +349,14 @@ class StatisticalService
             ->groupBy('user_id')
             ->orderBy('total', 'DESC')
             ->limit($limit)
-            ->get();
+            ->get()
+            ->map(function ($item) {
+                // SUM(bigint) 在 PG 返回 numeric（string），显式转 int
+                $item->u = (int) $item->u;
+                $item->d = (int) $item->d;
+                $item->total = (int) $item->total;
+                return $item;
+            });
         $users = User::whereIn('id', $stats->pluck('user_id')->toArray())->get()->keyBy('id');
         foreach ($stats as $k => $v) {
             if (!isset($users[$v['user_id']]))
@@ -373,6 +380,13 @@ class StatisticalService
             ->groupBy('server_id', 'server_type')
             ->orderBy('total', 'DESC')
             ->limit($limit)
-            ->get();
+            ->get()
+            ->map(function ($item) {
+                // SUM(bigint) 在 PG 返回 numeric（string），显式转 int
+                $item->u = (int) $item->u;
+                $item->d = (int) $item->d;
+                $item->total = (int) $item->total;
+                return $item;
+            });
     }
 }
