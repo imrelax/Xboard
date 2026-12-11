@@ -163,6 +163,12 @@ echo "[entrypoint] Starting services (caddy=${ENABLE_CADDY} web=${ENABLE_WEB} ho
 # Drop stale Octane/WorkerMan state files so the new master does not signal
 # PIDs left over from a previous container run (causes Swoole kill EPERM).
 rm -f /www/storage/logs/octane-server-state.json /www/storage/logs/xboard-ws-server.pid 2>/dev/null || true
+# 上面的 xboard:update 以 root 身份运行，会把 bootstrap/cache、storage/logs、plugins 里的文件
+# 写成 root 属主；这些目录体积很小（合计约 4.6MB），定点归位即可，否则下面的全树探测永远命中、
+# 退回 19 秒的递归 chown。
+for _writable in /www/bootstrap/cache /www/storage /www/plugins; do
+    [ -e "$_writable" ] && chown -R www:www "$_writable" 2>/dev/null || true
+done
 # 构建期 Dockerfile 已 chown 过 /www；这里先探测有无属主不匹配，没有就跳过整棵递归，
 # 避免每次启动对 9816 个文件在 overlayfs 上做 chown（实测 19 秒）。
 # 不加 -xdev：/www 下有 5 个 bind mount（.env/plugins/.docker/.data/storage/logs/storage/theme），
