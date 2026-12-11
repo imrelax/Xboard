@@ -12,6 +12,7 @@ use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\MetricsRepository;
 use Laravel\Horizon\Contracts\SupervisorRepository;
 use Laravel\Horizon\Contracts\WorkloadRepository;
+use Laravel\Horizon\ProvisioningPlan;
 use Laravel\Horizon\WaitTimeCalculator;
 use App\Helpers\ResponseEnum;
 
@@ -30,6 +31,36 @@ class SystemController extends Controller
     public function getQueueWorkload(WorkloadRepository $workload)
     {
         return $this->success(collect($workload->get())->sortBy('name')->values()->toArray());
+    }
+
+    public function getQueueMasters(MasterSupervisorRepository $masters, SupervisorRepository $supervisors)
+    {
+        $masters = collect($masters->all())->keyBy('name')->sortBy('name');
+
+        $supervisors = collect($supervisors->all())->sortBy('name')->groupBy('master');
+
+        $data = $masters->each(function ($master, $name) use ($supervisors) {
+            $master->supervisors = ($supervisors->get($name) ?? collect())
+                ->merge(
+                    collect(ProvisioningPlan::get($name)->plan[$master->environment ?? config('horizon.env') ?? config('app.env')] ?? [])
+                        ->map(function ($value, $key) use ($name) {
+                            return (object) [
+                                'name' => $name.':'.$key,
+                                'master' => $name,
+                                'status' => 'inactive',
+                                'processes' => [],
+                                'options' => [
+                                    'queue' => array_key_exists('queue', $value) && is_array($value['queue']) ? implode(',', $value['queue']) : ($value['queue'] ?? ''),
+                                    'balance' => $value['balance'] ?? null,
+                                ],
+                            ];
+                        })
+                )
+                ->unique('name')
+                ->values();
+        });
+
+        return $this->success($data->values()->toArray());
     }
 
     protected function getScheduleStatus(): bool
