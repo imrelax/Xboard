@@ -390,6 +390,10 @@ class ServerService
                 'tls_settings' => $protocolSettings['tls'],
                 'up_mbps' => (int) $protocolSettings['bandwidth']['up'],
                 'down_mbps' => (int) $protocolSettings['bandwidth']['down'],
+                // HY2 端口跳跃：仅 v2 且配置了 port_range 时下发；server_port 已是范围首端口
+                ...((int) $protocolSettings['version'] === 2 && ($portRange = data_get($protocolSettings, 'hy2_settings.port_range'))
+                    ? ['hy2_settings' => ['port_range' => $portRange]]
+                    : []),
                 ...match ((int) $protocolSettings['version']) {
                         1 => ['obfs' => $protocolSettings['obfs']['password'] ?? null],
                         2 => [
@@ -457,18 +461,51 @@ class ServerService
         }
 
         if (!empty($node['cert_config'])) {
-            $certConfig = $node['cert_config'];
-            // Normalize: accept both "mode" and "cert_mode" from the database
-            if (isset($certConfig['mode']) && !isset($certConfig['cert_mode'])) {
-                $certConfig['cert_mode'] = $certConfig['mode'];
-                unset($certConfig['mode']);
-            }
+            $certConfig = self::normalizeCertConfig($node['cert_config']);
             if (data_get($certConfig, 'cert_mode') !== 'none') {
                 $response['cert_config'] = $certConfig;
             }
         }
 
         return $response;
+    }
+
+    private static function normalizeCertConfig(array $certConfig): array
+    {
+        // Normalize: accept both "mode" and "cert_mode" from the database
+        if (isset($certConfig['mode']) && !isset($certConfig['cert_mode'])) {
+            $certConfig['cert_mode'] = $certConfig['mode'];
+            unset($certConfig['mode']);
+        }
+
+        if (
+            isset($certConfig['cert_mode'])
+            && is_string($certConfig['cert_mode'])
+            && strtolower($certConfig['cert_mode']) === 'self'
+        ) {
+            $certConfig['cert_mode'] = 'self_signed';
+        }
+
+        if (array_key_exists('http_port', $certConfig) && !isset($certConfig['challenge_listen'])) {
+            $httpPort = $certConfig['http_port'];
+            if (is_string($httpPort)) {
+                $httpPort = ctype_digit(trim($httpPort)) ? (int) trim($httpPort) : null;
+            } elseif (is_float($httpPort)) {
+                $httpPort = (int) $httpPort;
+            }
+            if (is_int($httpPort) && $httpPort >= 1 && $httpPort <= 65535) {
+                $certConfig['challenge_listen'] = '0.0.0.0:' . $httpPort;
+            }
+        }
+
+        if (
+            !empty($certConfig['dns_env'])
+            && (is_array($certConfig['dns_env']) || is_string($certConfig['dns_env']))
+        ) {
+            $certConfig['env'] = $certConfig['dns_env'];
+        }
+
+        return $certConfig;
     }
 
     /**
