@@ -233,6 +233,13 @@ class ServerSave extends FormRequest
      */
     protected function prepareForValidation(): void
     {
+        foreach (['group_ids', 'route_ids'] as $key) {
+            $value = $this->input($key);
+            if (is_array($value)) {
+                $this->merge([$key => array_map('strval', $value)]);
+            }
+        }
+
         if ($this->input('type') !== 'hysteria') {
             return;
         }

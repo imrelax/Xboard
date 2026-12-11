@@ -7,7 +7,7 @@ use Closure;
 
 class RequestLog
 {
-    private const SENSITIVE_KEYS = ['password', 'token', 'secret', 'key', 'api_key'];
+    private const SENSITIVE_KEYS = ['password', 'passwd', 'token', 'secret', 'key', 'api_key', 'dns_env'];
 
     public function handle($request, Closure $next)
     {
@@ -24,7 +24,7 @@ class RequestLog
             }
 
             $action = $this->resolveAction($request->path());
-            $data = collect($request->all())->except(self::SENSITIVE_KEYS)->toArray();
+            $data = $this->maskSensitive($request->all());
 
             AdminAuditLog::insert([
                 'admin_id' => $admin->id,
@@ -43,6 +43,24 @@ class RequestLog
         return $response;
     }
 
+    private function maskSensitive(array $data): array
+    {
+        foreach ($data as $key => $value) {
+            $lower = strtolower((string) $key);
+            foreach (self::SENSITIVE_KEYS as $needle) {
+                if (str_contains($lower, $needle)) {
+                    $data[$key] = '***';
+                    continue 2;
+                }
+            }
+            if (is_array($value)) {
+                $data[$key] = $this->maskSensitive($value);
+            }
+        }
+
+        return $data;
+    }
+
     private function resolveAction(string $path): string
     {
         // api/v2/{secure_path}/user/update → user.update
@@ -57,4 +75,3 @@ class RequestLog
         return $resource . '.' . $method;
     }
 }
-
