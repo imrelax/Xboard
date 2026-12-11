@@ -102,6 +102,7 @@ return [
 
         OperationTerminated::class => [
             FlushTemporaryContainerInstances::class,
+            \App\Listeners\Octane\ResetPluginHooks::class,
 
             // 每请求断开数据库连接，导致下个请求必须重新握手（实测 PG 在
             // 同主机容器间重连约 30~35ms），把每个请求的固定成本从 ~12ms
@@ -139,9 +140,7 @@ return [
         \App\Services\Plugin\PluginManager::class,
     ],
 
-    'flush' => [
-        \App\Services\Plugin\HookManager::class,
-    ],
+    'flush' => [],
 
     /*
     |--------------------------------------------------------------------------

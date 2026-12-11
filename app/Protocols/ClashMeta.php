@@ -10,7 +10,7 @@ use App\Support\AbstractProtocol;
 
 class ClashMeta extends AbstractProtocol
 {
-    public $flags = ['meta', 'verge', 'flclash', 'nekobox', 'clashmetaforandroid'];
+    public $flags = ['meta', 'verge', 'flclash', 'nekobox', 'clashmetaforandroid', 'shadowrocket'];
     const CUSTOM_TEMPLATE_FILE = 'resources/rules/custom.clashmeta.yaml';
     const CUSTOM_CLASH_TEMPLATE_FILE = 'resources/rules/custom.clash.yaml';
     const DEFAULT_TEMPLATE_FILE = 'resources/rules/default.clash.yaml';
@@ -308,7 +308,7 @@ class ClashMeta extends AbstractProtocol
                     $array['plugin-opts'] = array_filter([
                         'host' => $parsedOpts['host'] ?? null,
                         'password' => $parsedOpts['password'] ?? null,
-                        'version' => isset($parsedOpts['version']) ? (int) $parsedOpts['version'] : 2
+                        'version' => isset($parsedOpts['version']) ? (int) $parsedOpts['version'] : 3
                     ], fn($v) => $v !== null);
                     break;
 

@@ -36,6 +36,16 @@ class UpdateService
      */
     public function updateVersionCache(): void
     {
+        // Docker 镜像内不含 .git，构建时 Dockerfile 已将 commit 写入 config('app.version')。
+        // 优先使用该值，避免版本号退化为 "unknown"。
+        $injected = config('app.version');
+        if (!empty($injected) && !in_array($injected, ['dev', 'unknown'], true)) {
+            $buildDate = @filemtime(base_path('config/app.php')) ?: time();
+            Cache::forever(self::CACHE_VERSION_DATE, date('Ymd', $buildDate));
+            Cache::forever(self::CACHE_VERSION, $this->formatCommitHash($injected));
+            return;
+        }
+
         try {
             $result = Process::run('git log -1 --format=%cd:%H --date=format:%Y%m%d');
             if ($result->successful()) {
@@ -256,6 +266,13 @@ class UpdateService
 
     protected function getCurrentCommit(): string
     {
+        // Docker 镜像内不含 .git，构建时 Dockerfile 已将 commit 写入 config('app.version')。
+        // 优先使用该值，避免版本号退化为 "unknown"。
+        $injected = config('app.version');
+        if (!empty($injected) && !in_array($injected, ['dev', 'unknown'], true)) {
+            return $this->formatCommitHash($injected);
+        }
+
         try {
             // Ensure git configuration is correct
             Process::run(sprintf('git config --global --add safe.directory %s', base_path()));

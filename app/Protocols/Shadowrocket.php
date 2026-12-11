@@ -8,7 +8,7 @@ use App\Models\Server;
 
 class Shadowrocket extends AbstractProtocol
 {
-    public $flags = ['shadowrocket'];
+    public $flags = [];
     public $allowedProtocols = [
         Server::TYPE_SHADOWSOCKS,
         Server::TYPE_VMESS,

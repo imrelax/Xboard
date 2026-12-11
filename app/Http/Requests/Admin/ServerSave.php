@@ -226,6 +226,46 @@ class ServerSave extends FormRequest
         return $result;
     }
 
+    /**
+     * HY2 端口跳跃：把「连接端口」的范围派生到 protocol_settings.hy2_settings.port_range。
+     * 前端只填 port（如 30000-39999），节点端需要独立的 port_range 字段。
+     * 单端口时清掉 port_range，避免节点端误判。
+     */
+    protected function prepareForValidation(): void
+    {
+        if ($this->input('type') !== 'hysteria') {
+            return;
+        }
+        $settings = $this->input('protocol_settings', []);
+        if (!is_array($settings) || (int) ($settings['version'] ?? 2) !== 2) {
+            return;
+        }
+
+        $port = $this->input('port');
+        $range = null;
+        if (is_string($port) && preg_match('/^(\d{1,5})-(\d{1,5})$/', trim($port), $match)) {
+            $start = (int) $match[1];
+            $end = (int) $match[2];
+            if ($start >= 1 && $end <= 65535 && $start < $end) {
+                $range = "{$start}-{$end}";
+            }
+        }
+
+        if ($range !== null) {
+            $settings['hy2_settings'] = array_merge(
+                is_array($settings['hy2_settings'] ?? null) ? $settings['hy2_settings'] : [],
+                ['port_range' => $range]
+            );
+        } elseif (is_array($settings['hy2_settings'] ?? null)) {
+            unset($settings['hy2_settings']['port_range']);
+            if ($settings['hy2_settings'] === []) {
+                $settings['hy2_settings'] = null;
+            }
+        }
+
+        $this->merge(['protocol_settings' => $settings]);
+    }
+
     public function rules(): array
     {
         $type = $this->input('type');

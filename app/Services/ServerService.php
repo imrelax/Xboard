@@ -158,6 +158,13 @@ class ServerService
             return;
         }
 
+        // 幂等保护：节点上报未收到确认时会重试，重试内容与上一次完全相同。
+        // 以「节点 ID + 流量内容哈希」为幂等键，1 小时内相同内容只累加一次，
+        // 避免节点重试导致同一批流量被重复计费。
+        if (self::isDuplicateTraffic($node->id, $data)) {
+            return;
+        }
+
         $nodeType = strtoupper($node->type);
         $nodeId = $node->id;
 
@@ -165,6 +172,35 @@ class ServerService
         Cache::put(CacheKey::get("SERVER_{$nodeType}_LAST_PUSH_AT", $nodeId), time(), 3600);
 
         (new UserService())->trafficFetch($node, $node->type, $data);
+    }
+
+    /**
+     * 判断本次上报是否为重复流量。
+     *
+     * 节点（NodeRS / Xboard-Node 等）上报后若未收到确认，会保留原始数据并重试，
+     * 重试内容与上一次完全一致。此前 report 接口直接累加，重试即重复计费。
+     *
+     * 这里用「节点 ID + 流量内容哈希」作为幂等键，借助 Cache::add 的
+     * SET NX EX 原子语义，1 小时内相同内容只处理一次。
+     *
+     * 权衡说明：
+     * - 正常上报的流量是增量，每次内容不同，不会被误判；
+     * - 极小概率下两次真实上报字节数完全一致时，第二次会被跳过（损失可忽略）；
+     * - 缓存不可用时一律放行，宁可重复也不漏计。
+     *
+     * @return bool true = 重复上报，应跳过累加
+     */
+    private static function isDuplicateTraffic(int $nodeId, array $data): bool
+    {
+        try {
+            ksort($data);
+            $hash = md5((string) json_encode($data));
+            $key = "traffic:idem:{$nodeId}:{$hash}";
+
+            return !Cache::add($key, 1, 3600);
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 
     /**
@@ -354,6 +390,10 @@ class ServerService
                 'tls_settings' => $protocolSettings['tls'],
                 'up_mbps' => (int) $protocolSettings['bandwidth']['up'],
                 'down_mbps' => (int) $protocolSettings['bandwidth']['down'],
+                // HY2 端口跳跃：仅 v2 且配置了 port_range 时下发；server_port 已是范围首端口
+                ...((int) $protocolSettings['version'] === 2 && ($portRange = data_get($protocolSettings, 'hy2_settings.port_range'))
+                    ? ['hy2_settings' => ['port_range' => $portRange]]
+                    : []),
                 ...match ((int) $protocolSettings['version']) {
                         1 => ['obfs' => $protocolSettings['obfs']['password'] ?? null],
                         2 => [
@@ -421,18 +461,51 @@ class ServerService
         }
 
         if (!empty($node['cert_config'])) {
-            $certConfig = $node['cert_config'];
-            // Normalize: accept both "mode" and "cert_mode" from the database
-            if (isset($certConfig['mode']) && !isset($certConfig['cert_mode'])) {
-                $certConfig['cert_mode'] = $certConfig['mode'];
-                unset($certConfig['mode']);
-            }
+            $certConfig = self::normalizeCertConfig($node['cert_config']);
             if (data_get($certConfig, 'cert_mode') !== 'none') {
                 $response['cert_config'] = $certConfig;
             }
         }
 
         return $response;
+    }
+
+    private static function normalizeCertConfig(array $certConfig): array
+    {
+        // Normalize: accept both "mode" and "cert_mode" from the database
+        if (isset($certConfig['mode']) && !isset($certConfig['cert_mode'])) {
+            $certConfig['cert_mode'] = $certConfig['mode'];
+            unset($certConfig['mode']);
+        }
+
+        if (
+            isset($certConfig['cert_mode'])
+            && is_string($certConfig['cert_mode'])
+            && strtolower($certConfig['cert_mode']) === 'self'
+        ) {
+            $certConfig['cert_mode'] = 'self_signed';
+        }
+
+        if (array_key_exists('http_port', $certConfig) && !isset($certConfig['challenge_listen'])) {
+            $httpPort = $certConfig['http_port'];
+            if (is_string($httpPort)) {
+                $httpPort = ctype_digit(trim($httpPort)) ? (int) trim($httpPort) : null;
+            } elseif (is_float($httpPort)) {
+                $httpPort = (int) $httpPort;
+            }
+            if (is_int($httpPort) && $httpPort >= 1 && $httpPort <= 65535) {
+                $certConfig['challenge_listen'] = '0.0.0.0:' . $httpPort;
+            }
+        }
+
+        if (
+            !empty($certConfig['dns_env'])
+            && (is_array($certConfig['dns_env']) || is_string($certConfig['dns_env']))
+        ) {
+            $certConfig['env'] = $certConfig['dns_env'];
+        }
+
+        return $certConfig;
     }
 
     /**

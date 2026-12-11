@@ -278,7 +278,10 @@ class Server extends Model
                 ]
             ],
             'tls' => self::TLS_CONFIGURATION,
-            'hop_interval' => ['type' => 'integer', 'default' => null]
+            'hop_interval' => ['type' => 'integer', 'default' => null],
+            // HY2 端口跳跃：port_range 形如 30000-39999，起始端口须等于 server_port
+            'hy2_settings' => ['type' => 'array', 'default' => null],
+            'hop_interval_max' => ['type' => 'integer', 'default' => null]
         ],
         self::TYPE_TUIC => [
             'version' => ['type' => 'integer', 'default' => 5],
