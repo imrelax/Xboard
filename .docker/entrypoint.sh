@@ -163,6 +163,14 @@ echo "[entrypoint] Starting services (caddy=${ENABLE_CADDY} web=${ENABLE_WEB} ho
 # Drop stale Octane/WorkerMan state files so the new master does not signal
 # PIDs left over from a previous container run (causes Swoole kill EPERM).
 rm -f /www/storage/logs/octane-server-state.json /www/storage/logs/xboard-ws-server.pid 2>/dev/null || true
-chown -R www:www /www 2>/dev/null || true
+# 构建期 Dockerfile 已 chown 过 /www；这里先探测有无属主不匹配，没有就跳过整棵递归，
+# 避免每次启动对 9816 个文件在 overlayfs 上做 chown（实测 19 秒）。
+# 不加 -xdev：/www 下有 5 个 bind mount（.env/plugins/.docker/.data/storage/logs/storage/theme），
+# 宿主属主正是最需要检查的对象。
+if [ -n "$(find /www \( ! -user www -o ! -group www \) -print -quit 2>/dev/null)" ]; then
+    chown -R www:www /www 2>/dev/null || true
+else
+    echo "[entrypoint] ownership ok, skip recursive chown"
+fi
 chown redis:redis /data 2>/dev/null || true
 exec "$@"
